@@ -156,7 +156,7 @@ $('loading').textContent = 'Carving the dwarpals…';
 const hero = await makeFigure('hero');
 scene.add(hero.group);
 const diya = new THREE.PointLight(0xffb060, 3, 16, 1.3);
-hero.group.add(diya); diya.position.set(0.3, 1.25, -0.45);
+scene.add(diya);
 
 const enemies = [];
 async function addEnemy(storey, z, boss = false) {
@@ -190,7 +190,15 @@ const held = (...codes) => codes.some((c) => keys[c]);
 let yaw = Number(Q.get('yaw') ?? 0), pitch = Number(Q.get('pitch') ?? 0.36), drag = false;
 addEventListener('mousedown', () => { drag = true; });
 addEventListener('mouseup', () => { drag = false; });
+let fpv = Q.get('view') !== 'tp', look = 0;         // first person by default; V switches
+addEventListener('click', () => { if (fpv && document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock?.(); });
 addEventListener('mousemove', (e) => {
+  if (fpv) {
+    if (document.pointerLockElement !== renderer.domElement && !drag) return;
+    yaw -= e.movementX * 0.0026;
+    look = Math.min(1.3, Math.max(-1.3, look - e.movementY * 0.0026));
+    return;
+  }
   if (!drag) return;
   yaw -= e.movementX * 0.005;
   pitch = Math.min(1.0, Math.max(-0.1, pitch + e.movementY * 0.004));
@@ -198,10 +206,11 @@ addEventListener('mousemove', (e) => {
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
 // ------------------------------------------------------------------ player state and physics
-const R = 0.28, H = 1.75, RUN = 5.2, WALK = 1.8, JUMP = 6.4, GRAV = 18, STEP = 0.45;
+const R = 0.28, H = 1.75, RUN = 5.2, WALK = 1.8, JUMP = 7.2, GRAV = 20, GRAV_FALL = 30, STEP = 0.45, EYE = 1.62;
 const P = {
   pos: V(Number(Q.get('x') ?? 0), Number(Q.get('y') ?? 0), Number(Q.get('z') ?? 5)), vel: V(0, 0, 0),
   grounded: false, facing: Math.PI, hp: 3, invuln: 0, stun: 0, grabCd: 0, peak: null,
+  coyote: 1, jbuf: 0, visY: Number(Q.get('y') ?? 0), bob: 0, dip: 0,
   mode: 'normal', hang: null, hangT: 0, climb: null, strikeT: 0, struck: true, blocking: false, drown: 0, dead: false,
 };
 const god = Q.get('god') === '1';
@@ -349,29 +358,35 @@ function updatePlayer(dt) {
     if (!P.struck && P.strikeT < 0.17) { P.struck = true; playerStrike(); }
   } else if (P.grounded && P.stun <= 0 && tap('KeyJ', 'KeyX')) {
     P.strikeT = 0.32; P.struck = false; sfx('swing');
-    if (foe) P.facing = Math.atan2(foe.pos.x - p.x, foe.pos.z - p.z);
+    if (foe && !fpv) P.facing = Math.atan2(foe.pos.x - p.x, foe.pos.z - p.z);
     moving = false;
   } else if (P.grounded && P.stun <= 0 && held('KeyK', 'KeyZ')) {
     P.blocking = true; moving = false;
-    if (foe) P.facing = Math.atan2(foe.pos.x - p.x, foe.pos.z - p.z);
+    if (foe && !fpv) P.facing = Math.atan2(foe.pos.x - p.x, foe.pos.z - p.z);
     const fw = fwd(), rt = V(-fw.z, 0, fw.x);
     hero.pose = { arm: V(0, 0.05, 0).addScaledVector(fw, 0.9).addScaledVector(rt, 0.25).normalize(), fore: V(0, 1, 0).addScaledVector(fw, 0.25).addScaledVector(rt, -0.55).normalize() };
   }
 
   const sp = careful ? WALK : RUN;
   if (P.stun <= 0) {
-    const k = Math.min(1, (P.grounded ? 12 : 5) * dt);
+    const k = Math.min(1, (P.grounded ? 14 : 3.5) * dt);
     v.x += ((moving ? dx * sp : 0) - v.x) * k;
     v.z += ((moving ? dz * sp : 0) - v.z) * k;
   }
-  if (moving) P.facing = Math.atan2(dx, dz);
+  if (fpv) P.facing = yaw + Math.PI; else if (moving) P.facing = Math.atan2(dx, dz);
   // careful steps never walk off an edge
   if (careful && P.grounded && moving && !supportAt(p.x + dx * 0.4, p.z + dz * 0.4, p.y)) { v.x = 0; v.z = 0; }
-  if (P.grounded && P.stun <= 0 && P.strikeT <= 0 && !P.blocking) {
-    if (tap('Space')) { v.y = JUMP; P.grounded = false; sfx('jump'); }
-    else if (tap('KeyC') && tryHangDrop()) return;
+  // jump: buffered press, a little coyote time, and a short hop if Space is let go early
+  if (tap('Space')) P.jbuf = 0.14;
+  P.jbuf = Math.max(0, P.jbuf - dt);
+  P.coyote = P.grounded ? 0 : P.coyote + dt;
+  let jumped = false;
+  if (P.stun <= 0 && P.strikeT <= 0 && !P.blocking) {
+    if (P.jbuf > 0 && P.coyote < 0.12) { v.y = JUMP; P.grounded = false; P.coyote = 1; P.jbuf = 0; jumped = true; sfx('jump'); }
+    else if (P.grounded && tap('KeyC') && tryHangDrop()) return;
   }
-  v.y -= GRAV * dt;
+  if (v.y > 2.5 && !held('Space')) v.y -= 26 * dt;
+  v.y -= (v.y > 0 ? GRAV : GRAV_FALL) * dt;
   moveAxis('x', v.x * dt);
   moveAxis('z', v.z * dt);
   const prevY = p.y, wasGrounded = P.grounded;
@@ -384,10 +399,20 @@ function updatePlayer(dt) {
       if (b.loose && b.t === null) { b.t = 0.42; }
     } else if (v.y > 0) { p.y = b.min[1] - H; v.y = 0; }
   }
+  // stay glued to the ground when walking down steps instead of hopping off each one
+  if (!P.grounded && wasGrounded && !jumped && v.y <= 0) {
+    let best = -Infinity, bb = null;
+    for (const b of boxes) {
+      if (b.off || p.x + R <= b.min[0] || p.x - R >= b.max[0] || p.z + R <= b.min[2] || p.z - R >= b.max[2]) continue;
+      if (b.max[1] <= prevY + 0.01 && b.max[1] >= prevY - 0.45 && b.max[1] > best) { best = b.max[1]; bb = b; }
+    }
+    if (bb) { p.y = best; v.y = 0; P.grounded = true; if (bb.loose && bb.t === null) bb.t = 0.42; }
+  }
   // falls
   if (P.grounded) {
     if (P.peak !== null) {
       const fall = P.peak - p.y; P.peak = null;
+      if (fall > 0.4) P.dip = Math.min(0.24, fall * 0.07);
       const wet = cistern.active && p.y < cistern.y;
       if (!wet && fall > DEATH_FALL) return die('The fall was too great.');
       if (!wet && fall > HURT_FALL) hurt(1, null);
@@ -670,19 +695,68 @@ function victory() {
 
 // ------------------------------------------------------------------ camera and loop
 const camPos = V(P.pos.x, P.pos.y + 3, P.pos.z + 6);
-function cam(dt) {
+scene.add(camera);
+// first-person hands: the talwar on the right, the diya on the left
+const vm = new THREE.Group(); camera.add(vm);
+const onTop = (m, order) => { m.material.depthTest = false; m.renderOrder = order; return m; };
+const vmSword = new THREE.Group();
+const vmBlade = onTop(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.86, 0.014), new THREE.MeshStandardMaterial({ color: 0xdfe4e8, metalness: 0.9, roughness: 0.25 })), 998); vmBlade.position.y = 0.52;
+const vmGuard = onTop(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.05), new THREE.MeshStandardMaterial({ color: 0xd6a64a, metalness: 0.8, roughness: 0.3 })), 999); vmGuard.position.y = 0.09;
+const vmGrip = onTop(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.16, 8), new THREE.MeshStandardMaterial({ color: 0x4a2f16, roughness: 0.8 })), 999);
+vmSword.add(vmBlade, vmGuard, vmGrip); vmSword.scale.setScalar(0.8); vm.add(vmSword);
+const vmDiya = new THREE.Group();
+vmDiya.add(onTop(new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xb5532a, roughness: 0.8, emissive: 0x3a1206 })), 998));
+const vmFlame = onTop(new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffd27a })), 999); vmFlame.position.y = 0.03; vmFlame.scale.y = 1.7;
+vmDiya.add(vmFlame); vmDiya.scale.setScalar(0.6); vmDiya.position.set(-0.44, -0.36, -0.72); vm.add(vmDiya);
+
+function setView(first) {
+  fpv = first;
+  if (!fpv) document.exitPointerLock?.();
+  camera.fov = fpv ? 74 : 58; camera.updateProjectionMatrix();
+}
+setView(fpv);
+
+function cam(dt, t) {
   const p = P.pos, dist = Number(Q.get('dist') ?? 5.4);
-  const want = V(p.x + Math.sin(yaw) * Math.cos(pitch) * dist, p.y + 1.6 + Math.sin(pitch) * dist, p.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  // smooth the height so stair steps do not jolt the view
+  P.visY += (p.y - P.visY) * Math.min(1, 16 * dt);
+  P.visY = Math.min(p.y + 0.35, Math.max(p.y - 0.35, P.visY));
+  P.dip = Math.max(0, P.dip - dt * 1.3);
+  const speed = Math.hypot(P.vel.x, P.vel.z);
+  if (P.grounded && speed > 0.5) P.bob += dt * speed * 2.1;
+  const bob = Math.sin(P.bob) * 0.035 * Math.min(1, speed / RUN);
+  vm.visible = fpv && !P.dead && P.mode === 'normal';
+  if (fpv) {
+    camera.position.set(p.x, P.visY + (P.dead ? 0.5 : EYE) + bob - P.dip, p.z);
+    camera.rotation.order = 'YXZ';
+    camera.rotation.set(look, yaw, P.dead ? 1.0 : 0);
+    // sword hand
+    const sw = vmSword, lerp = (a, b, k) => a + (b - a) * k;
+    if (P.strikeT > 0) {
+      const k = 1 - P.strikeT / 0.32;
+      sw.position.set(lerp(0.36, -0.05, k), lerp(-0.2, -0.36, k), -0.6);
+      sw.rotation.set(lerp(0.35, -1.75, k), 0, lerp(-0.7, 0.75, k));
+    } else if (P.blocking) {
+      sw.position.set(0.3, -0.22, -0.55); sw.rotation.set(-0.15, 0, 1.3);
+    } else {
+      sw.position.set(0.44, -0.5 + bob * 0.6, -0.66); sw.rotation.set(-0.55, 0, -0.3);
+    }
+    vmFlame.scale.y = 1.7 + Math.sin(t * 14) * 0.25;
+    vmDiya.position.y = -0.36 - bob * 0.6;
+    return;
+  }
+  const want = V(p.x + Math.sin(yaw) * Math.cos(pitch) * dist, P.visY + 1.6 + Math.sin(pitch) * dist, p.z + Math.cos(yaw) * Math.cos(pitch) * dist);
   if (p.y < -0.5) want.x = Math.min(HALF_W - 0.45, Math.max(-HALF_W + 0.45, want.x));
   camPos.lerp(want, Math.min(1, 7 * dt));
   camera.position.copy(camPos);
-  camera.lookAt(p.x, p.y + 1.35, p.z);
+  camera.lookAt(p.x, P.visY + 1.35, p.z);
 }
 
 const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(0.033, clock.getDelta()), t = clock.elapsedTime;
   if (tap('KeyR') && started) location.reload();
+  if (tap('KeyV')) setView(!fpv);
   if (!started) {
     if (tap('Space', 'Enter')) { started = true; $('intro').style.display = 'none'; sfx('ok'); banner(`I · ${NAMES[0]}`, 'The water is gone. Go down.', 2400); }
   } else if (dialog) updateDialog();
@@ -697,14 +771,15 @@ function frame() {
       hemi.intensity = Math.min(1.2, hemi.intensity + dt * 0.2);
     }
   }
-  hero.group.position.copy(P.pos);
+  hero.group.position.set(P.pos.x, P.visY, P.pos.z);
+  { const f = fwd(); diya.position.set(P.pos.x + f.x * 0.45, P.visY + 1.3, P.pos.z + f.z * 0.45); }
   let dr = P.facing + Math.PI - hero.group.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
   hero.group.rotation.y += dr * Math.min(1, 16 * dt);
   hero.group.rotation.z = P.dead ? 1.4 : 0;
-  hero.group.visible = !(P.invuln > 0 && !P.dead && Math.floor(t * 14) % 2);
+  hero.group.visible = !fpv && !(P.invuln > 0 && !P.dead && Math.floor(t * 14) % 2);
   hero.update(dt);
   updateHud();
-  cam(dt);
+  cam(dt, t);
   renderer.render(scene, camera);
   for (const k of Object.keys(pressed)) delete pressed[k];
   requestAnimationFrame(frame);
@@ -712,5 +787,5 @@ function frame() {
 $('loading').style.display = 'none';
 if (Q.get('skip')) { started = true; $('intro').style.display = 'none'; }
 frame();
-window.__s3 = { P, pos: P.pos, keys, enemies, cistern, get storey() { return storey; }, get won() { return won; } };
+window.__s3 = { P, setView, pos: P.pos, keys, enemies, cistern, get storey() { return storey; }, get won() { return won; } };
 window.__ready = true;

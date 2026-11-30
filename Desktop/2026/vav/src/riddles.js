@@ -1,28 +1,28 @@
-// One pre-written riddle per floor. `answer` is the index into `options`.
+// One riddle per storey, all about Adalaj vav itself. `answer` is the index into `options`.
 export const RIDDLES = [
   {
-    q: 'I have no feet, yet I go down every step. I have no hands, yet I wear away stone. What am I?',
-    options: ['Water', 'A shadow', 'The wind'],
+    q: 'A queen asked for me, and I still carry her name. Whose vav am I?',
+    options: ['Rani Rudabai', 'Rani Udayamati', 'Rani Lakshmibai'],
     answer: 0,
   },
   {
-    q: 'I drink oil and never water. I stand on a thread. One breath is enough to end me. What am I?',
-    options: ['A river', 'The flame of a diya', 'An elephant'],
+    q: 'My last stone was set five centuries ago. In which year was I built?',
+    options: ['1063', '1498', '1857'],
     answer: 1,
   },
   {
-    q: 'The more there is of me, the less you see. What am I?',
-    options: ['Smoke from incense', 'Carved stone', 'Darkness'],
+    q: 'Look up from my deepest water and the sky has this many sides. What shape is my well?',
+    options: ['A square', 'A circle', 'An octagon'],
     answer: 2,
   },
   {
-    q: 'I am full after the monsoon and empty by summer. I am deep, yet I am not the sea. Kings built me with steps. What am I?',
-    options: ['A stepwell', 'The sky', 'A clay pot'],
+    q: 'Rana Veer Singh began me and fell in battle. Which sultan had me finished?',
+    options: ['Mahmud Begada', 'Akbar', 'Tipu Sultan'],
     answer: 0,
   },
   {
-    q: 'I have no mouth, yet in these halls I answer every word you say. What am I?',
-    options: ['A statue', 'An echo', 'A bat'],
+    q: 'Count the storeys you have come down, pavilion by pavilion. How many deep am I?',
+    options: ['Three', 'Five', 'Nine'],
     answer: 1,
   },
 ];

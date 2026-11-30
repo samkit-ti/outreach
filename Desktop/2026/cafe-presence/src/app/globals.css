@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-body);
+  --font-display: var(--font-display);
+  --color-cream: #f3e6d3;
+  --color-paper: #fbf5ea;
+  --color-espresso: #3b2a1e;
+  --color-mocha: #7a5c45;
+  --color-terracotta: #e2725b;
+  --color-sage: #7d9a78;
+  --color-honey: #e0a94a;
+}
+
+html,
+body {
+  background: #f3e6d3;
+  color: #3b2a1e;
+  font-family: var(--font-body), system-ui, sans-serif;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+canvas {
+  touch-action: none;
+}
+
+@keyframes rise {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+@keyframes pulse-ring {
+  0% { transform: scale(1); opacity: 0.7; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+.animate-rise { animation: rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.animate-sheet { animation: sheet-up 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.animate-pulse-ring { animation: pulse-ring 1.8s ease-out infinite; }

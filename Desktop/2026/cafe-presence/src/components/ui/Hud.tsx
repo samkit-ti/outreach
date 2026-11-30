@@ -145,7 +145,7 @@ export default function Hud() {
         >
           {me ? (
             <p className="animate-rise pointer-events-auto rounded-full bg-paper/80 px-4 py-2 text-[13px] text-mocha shadow-[0_6px_20px_rgba(59,42,30,0.12)] backdrop-blur-md">
-              Tap someone to say hi
+              Drag to look · tap the floor to walk · tap someone to say hi
             </p>
           ) : (
             <>
@@ -162,7 +162,7 @@ export default function Hud() {
                 Go online here
               </button>
               <p className="pointer-events-auto rounded-full bg-paper/75 px-3.5 py-1.5 text-[12.5px] text-mocha backdrop-blur-md">
-                Tap anyone to see who they are
+                Drag to look · tap the floor to walk · tap a person
               </p>
             </>
           )}

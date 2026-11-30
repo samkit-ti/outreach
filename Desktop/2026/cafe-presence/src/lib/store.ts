@@ -2,6 +2,11 @@ import { create } from "zustand";
 import type { MeInput, Person, Persona, Status, Toast } from "./types";
 import { SEATS } from "./layout";
 
+const firstName = (name: string) => {
+  const parts = name.trim().split(/\s+/);
+  return parts[0] === "Dr." && parts[1] ? `Dr. ${parts[1]}` : parts[0];
+};
+
 export const ME_ID = "me";
 
 interface State {
@@ -46,7 +51,7 @@ export const useStore = create<State>((set, get) => ({
       (opts?.seatId && free.find((s) => s.id === opts.seatId)) ||
       free[Math.floor(Math.random() * free.length)];
     set({ people: [...people, { ...p, seatId: seat.id }] });
-    if (!opts?.silent) get().toast(`${p.name.split(" ")[0]} just came online`, p.avatarSeed);
+    if (!opts?.silent) get().toast(`${firstName(p.name)} just came online`, p.avatarSeed);
     return true;
   },
 
@@ -57,7 +62,7 @@ export const useStore = create<State>((set, get) => ({
       people: s.people.filter((x) => x.id !== id),
       selectedId: s.selectedId === id ? null : s.selectedId,
     }));
-    if (!opts?.silent) get().toast(`${p.name.split(" ")[0]} left`, p.avatarSeed);
+    if (!opts?.silent) get().toast(`${firstName(p.name)} left`, p.avatarSeed);
   },
 
   setStatus: (id, status) =>
@@ -100,7 +105,7 @@ export const useStore = create<State>((set, get) => ({
     const p = get().people.find((x) => x.id === id);
     if (!p || p.waved) return;
     set((s) => ({ people: s.people.map((x) => (x.id === id ? { ...x, waved: true } : x)) }));
-    get().toast(`You waved at ${p.name.split(" ")[0]}`, p.avatarSeed);
+    get().toast(`You waved at ${firstName(p.name)}`, p.avatarSeed);
   },
 
   toast: (text, avatarSeed) => {

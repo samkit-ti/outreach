@@ -3,7 +3,8 @@
 // ending at an octagonal well shaft. Dimensions are approximate, not surveyed.
 import * as THREE from 'three';
 
-export const HALF_W = 3.6, STOREY = 4, FLIGHT = 8, LANDING = 5, STEPS = 16;
+export const HALF_W = 3.6, STOREY = 4, FLIGHT = 8, LANDING = 10, STEPS = 16;
+export const SPAN = FLIGHT + LANDING, ZTOT = -5 * SPAN;
 
 function stoneTexture(kind) {
   const c = document.createElement('canvas'); c.width = c.height = 512;
@@ -68,8 +69,9 @@ export function buildAdalaj(scene) {
     m.position.set(x0 + w / 2, y0 + h / 2, z0 + d / 2);
     m.castShadow = shadow; m.receiveShadow = true;
     scene.add(m);
-    if (solid) boxes.push({ min: [x0, y0, z0], max: [x1, y1, z1] });
-    return m;
+    const rec = { min: [x0, y0, z0], max: [x1, y1, z1], mesh: m };
+    if (solid) boxes.push(rec);
+    return rec;
   }
 
   const shaftGeo = new THREE.CylinderGeometry(0.2, 0.22, 1, 8);
@@ -89,35 +91,53 @@ export function buildAdalaj(scene) {
   const BASE = -30;
   // ground around the mouth of the well, and the south approach
   box(-HALF_W, BASE, 0, HALF_W, 0, 14, 'floor');
-  box(-HALF_W - 16, BASE, -80, -HALF_W, 0, 14, 'floor', true, false);
-  box(HALF_W, BASE, -80, HALF_W + 16, 0, 14, 'floor', true, false);
-  box(-HALF_W - 16, BASE, -96, HALF_W + 16, 0, -80, 'floor', true, false);
+  box(-HALF_W - 16, BASE, ZTOT - 12, -HALF_W, 0, 14, 'floor', true, false);
+  box(HALF_W, BASE, ZTOT - 12, HALF_W + 16, 0, 14, 'floor', true, false);
+  box(-HALF_W - 16, BASE, ZTOT - 28, HALF_W + 16, 0, ZTOT - 12, 'floor', true, false);
   // parapets along the rim
-  box(-HALF_W - 0.5, 0, -80, -HALF_W, 0.9, 0, 'carved');
-  box(HALF_W, 0, -80, HALF_W + 0.5, 0.9, 0, 'carved');
+  box(-HALF_W - 0.5, 0, ZTOT - 12, -HALF_W, 0.9, 0, 'carved');
+  box(HALF_W, 0, ZTOT - 12, HALF_W + 0.5, 0.9, 0, 'carved');
 
   const landings = [];
   let z = 0;
   for (let k = 1; k <= 5; k++) {
     const yTop = -(k - 1) * STOREY;
-    for (let i = 0; i < STEPS; i++) {
-      box(-HALF_W, BASE, z - (i + 1) * (FLIGHT / STEPS), HALF_W, yTop - (i + 1) * (STOREY / STEPS), z - i * (FLIGHT / STEPS), 'floor');
+    if (k === 4) {
+      // storey 4: the stairs are gone. A cistern: three drops in, three tall risers out.
+      box(-HALF_W, BASE, z - 1, HALF_W, yTop - 2.8, z, 'floor');
+      box(-HALF_W, BASE, z - 2, HALF_W, yTop - 5.6, z - 1, 'floor');
+      box(-HALF_W, BASE, z - 5, HALF_W, yTop - 8.4, z - 2, 'floor');
+      box(-HALF_W, BASE, z - 6, HALF_W, yTop - 6.9, z - 5, 'block');
+      box(-HALF_W, BASE, z - 7, HALF_W, yTop - 5.4, z - 6, 'block');
+      box(-HALF_W, BASE, z - 8, HALF_W, yTop - 4.0, z - 7, 'block');
+    } else {
+      for (let i = 0; i < STEPS; i++) {
+        if (k === 1 && i >= 6 && i <= 12) continue;          // storey 1: broken steps to leap
+        box(-HALF_W, BASE, z - (i + 1) * (FLIGHT / STEPS), HALF_W, yTop - (i + 1) * (STOREY / STEPS), z - i * (FLIGHT / STEPS), 'floor');
+      }
+      if (k === 1) box(-HALF_W, BASE, z - 6.5, HALF_W, yTop - 4.7, z - 3, 'floor');
     }
     z -= FLIGHT;
     const y = -k * STOREY, za = z, zb = z - LANDING;
-    box(-HALF_W, BASE, zb, HALF_W, y, za, 'floor');
+    if (k === 3) {
+      // storey 3: a spiked pit near the far end of the landing
+      box(-HALF_W, BASE, za - 7.2, HALF_W, y, za, 'floor');
+      box(-HALF_W, BASE, za - 8.8, HALF_W, y - 2.4, za - 7.2, 'dark');
+      box(-HALF_W, y - 2.4, za - 8.8, -2.4, y - 1.4, za - 8.0, 'block');
+      box(-HALF_W, BASE, zb, HALF_W, y, za - 8.8, 'floor');
+    } else box(-HALF_W, BASE, zb, HALF_W, y, za, 'floor');
     landings.push({ k, y, za, zb });
     // the pavilion over this landing: one storey of pillars per level, bridged by slabs
     for (let j = 0; j < k; j++) {
       const top = -j * STOREY, floor = top - STOREY;
       box(-HALF_W, top - 0.45, zb + 0.15, HALF_W, top, za - 0.15, 'plain', j > 0 ? false : true);
-      for (const zz of [za - 0.7, zb + 0.7]) {
+      for (const zz of [za - 0.7, (za + zb) / 2, zb + 0.7]) {
         box(-HALF_W, top - 0.9, zz - 0.26, HALF_W, top - 0.45, zz + 0.26, 'carved', false);       // lintel beam
         for (const x of [-HALF_W + 0.55, -1.3, 1.3, HALF_W - 0.55]) pillar(x, zz, floor, top - 0.9, j === k - 1);
       }
       // carved niche on each side wall of this storey
       for (const sx of [-1, 1]) {
-        const xw = sx * HALF_W, zc = (za + zb) / 2;
+        const xw = sx * HALF_W, zc = za - 2.9;
         box(Math.min(xw, xw - sx * 0.1), floor + 1.0, zc - 0.55, Math.max(xw, xw - sx * 0.1), floor + 2.6, zc + 0.55, 'dark', false, false);
         box(Math.min(xw, xw - sx * 0.2), floor + 2.6, zc - 0.8, Math.max(xw, xw - sx * 0.2), floor + 2.95, zc + 0.8, 'carved', false, false);
         box(Math.min(xw, xw - sx * 0.2), floor + 0.75, zc - 0.8, Math.max(xw, xw - sx * 0.2), floor + 1.0, zc + 0.8, 'carved', false, false);
@@ -149,7 +169,8 @@ export function buildAdalaj(scene) {
       l.rotation.y = a; scene.add(l);
     }
   }
-  box(-HALF_W, -5 * STOREY, zEnd - 0.5, HALF_W, -5 * STOREY + 1.0, zEnd - 0.15, 'carved');       // rail before the well
+  box(-HALF_W, -5 * STOREY, zEnd - 0.5, HALF_W, -5 * STOREY + 1.0, zEnd - 0.15, 'carved');
+  boxes.push({ min: [-HALF_W, -5 * STOREY, zEnd - 0.5], max: [HALF_W, -5 * STOREY + 4, zEnd - 0.15] });   // nobody jumps into the well       // rail before the well
   box(-HALF_W - 1, BASE, zEnd - 0.5, -2.2, 0, zEnd, 'block');
   box(2.2, BASE, zEnd - 0.5, HALF_W + 1, 0, zEnd, 'block');
   const water = new THREE.Mesh(new THREE.CircleGeometry(R + 0.3, 8),
@@ -157,5 +178,5 @@ export function buildAdalaj(scene) {
   water.rotation.x = -Math.PI / 2; water.rotation.z = Math.PI / 8; water.position.set(0, -5 * STOREY - 1.1, cz);
   scene.add(water);
 
-  return { boxes, landings, zEnd, wellCenter: new THREE.Vector3(0, -5 * STOREY, cz), water };
+  return { boxes, box, M, landings, zEnd, wellCenter: new THREE.Vector3(0, -5 * STOREY, cz), water };
 }

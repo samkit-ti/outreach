@@ -1,0 +1,14 @@
+import puppeteer from 'puppeteer-core';
+const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--enable-unsafe-swiftshader'] });
+const p = await b.newPage(); await p.setViewport({ width: 960, height: 540 });
+p.on('pageerror', (e) => console.log('PAGEERROR ' + e.message));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const st = () => p.evaluate(() => { const s = window.__s3, q = s.pos; return `pos ${q.x.toFixed(1)} ${q.y.toFixed(1)} ${q.z.toFixed(1)} mode:${s.P.mode} hp:${s.P.hp}`; });
+const go = async (q) => { await p.goto('http://localhost:5173/vav3d.html?skip=1&' + q); await p.waitForFunction('window.__ready', { timeout: 40000 }); await wait(500); };
+const tap = async (k) => { await p.keyboard.down(k); await wait(70); await p.keyboard.up(k); };
+console.log('-- run without jumping (should fall in pit)'); await go(''); await p.keyboard.down('KeyW'); await wait(2300); console.log(await st());
+console.log('-- climb out'); await tap('Space'); await wait(1500); console.log(await st()); await p.keyboard.up('KeyW');
+console.log('-- run and jump (should clear)'); await go(''); await p.keyboard.down('KeyW'); await wait(1500); await tap('Space'); await wait(1300); console.log(await st()); await p.keyboard.up('KeyW');
+console.log('-- dark floor look'); await go('z=-47&y=-12&god=1'); await wait(2800); await p.screenshot({ path: 'shots/g-dark.jpg', type: 'jpeg', quality: 80 });
+console.log('-- intro'); await p.goto('http://localhost:5173/vav3d.html'); await p.waitForFunction('window.__ready', { timeout: 40000 }); await wait(500); await p.screenshot({ path: 'shots/g-intro.jpg', type: 'jpeg', quality: 80 });
+await b.close();

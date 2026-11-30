@@ -98,10 +98,13 @@ function makeStatue(x, y, z) {
   part(new THREE.CylinderGeometry(0.2, 0.36, 0.7, 12), 1.03);
   part(new THREE.SphereGeometry(0.19, 14, 10), 1.52);
   part(new THREE.ConeGeometry(0.16, 0.3, 10), 1.82);
-  const l = new THREE.PointLight(0xffc870, 5, 6); l.position.y = 1.6; g.add(l);
-  g.position.set(x, y, z); scene.add(g);
-  boxes.push({ min: [x - 0.45, y, z - 0.45], max: [x + 0.45, y + 1.9, z + 0.45] });
-  return { g, pos: V(x, y, z), used: false, light: l };
+  const l = new THREE.PointLight(0xffc870, 9, 9); l.position.y = 1.6; g.add(l);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.3, 3.2, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+  beam.position.y = 3.4; g.add(beam);
+  g.scale.setScalar(1.35); g.position.set(x, y, z); scene.add(g);
+  boxes.push({ min: [x - 0.62, y, z - 0.62], max: [x + 0.62, y + 2.6, z + 0.62] });
+  return { g, pos: V(x, y, z), used: false, light: l, beam, called: false };
 }
 
 const pickups = [];
@@ -148,7 +151,7 @@ cisternWater.rotation.x = -Math.PI / 2; cisternWater.position.set(0, cistern.y -
 const exit4 = makeGate(LD[3].zb + 0.14, y4);
 
 // V. The kund: the great dwarpal before the well
-const statues = [makeStatue(2.7, 0, 2.6), makeStatue(2.7, y1, -16.4), makeStatue(2.7, y2, -34.4), makeStatue(2.7, y3, -53.45), makeStatue(2.7, y4, -70.6)];
+const statues = [makeStatue(2.3, 0, 1.6), makeStatue(2.3, y1, -16.2), makeStatue(2.3, y2, -34.3), makeStatue(2.3, y3, -53.4), makeStatue(2.3, y4, -70.4)];
 const CHECK = [V(0, 0, 5), V(0, y1, -17), V(0, y2, -35.2), V(0, y3, -53.5), V(0, y4, -71.2)];
 
 // ------------------------------------------------------------------ figures
@@ -166,7 +169,7 @@ async function addEnemy(storey, z, boss = false) {
   const e = {
     fig, boss, storey, pos: V(0, L.y, z), home: V(0, L.y, z), zMin: L.zb + 0.9, zMax: boss ? L.za - 1 : z + 2.2,
     state: 'dormant', t: 0, cool: 0.4, combo: false, face: 0, flash: 0, blockShow: 0,
-    hp: boss ? 7 : 3, maxHp: boss ? 7 : 3, speed: boss ? 2.3 : 1.7, tele: boss ? 0.42 : 0.55, blockChance: boss ? 0.75 : 0.65,
+    hp: boss ? 7 : 3, maxHp: boss ? 7 : 3, speed: boss ? 2.3 : 1.7, tele: boss ? 0.45 : 0.6, blockChance: boss ? 0.5 : 0.35,
     reach: boss ? 1.25 : 1.0,
   };
   fig.group.position.copy(e.pos); scene.add(fig.group);
@@ -211,7 +214,7 @@ const P = {
   pos: V(Number(Q.get('x') ?? 0), Number(Q.get('y') ?? 0), Number(Q.get('z') ?? 5)), vel: V(0, 0, 0),
   grounded: false, facing: Math.PI, hp: 3, invuln: 0, stun: 0, grabCd: 0, peak: null,
   coyote: 1, jbuf: 0, visY: Number(Q.get('y') ?? 0), bob: 0, dip: 0,
-  mode: 'normal', hang: null, hangT: 0, climb: null, strikeT: 0, struck: true, blocking: false, drown: 0, dead: false,
+  shake: 0, mode: 'normal', hang: null, hangT: 0, climb: null, strikeT: 0, struck: true, blocking: false, drown: 0, dead: false,
 };
 const god = Q.get('god') === '1';
 let storey = 1, timeLeft = TOTAL, started = false, over = false, won = false, dialog = null, checkpoint = 0;
@@ -340,8 +343,8 @@ function updatePlayer(dt) {
 
   const f = (held('KeyW', 'ArrowUp') ? 1 : 0) - (held('KeyS', 'ArrowDown') ? 1 : 0);
   const s = (held('KeyD', 'ArrowRight') ? 1 : 0) - (held('KeyA', 'ArrowLeft') ? 1 : 0);
-  if (keys.KeyQ) yaw += 1.8 * dt;
-  if (keys.KeyE && !nearStatue()) yaw -= 1.8 * dt;
+  if (!fpv && keys.KeyQ) yaw += 1.8 * dt;
+  if (!fpv && keys.KeyE && !nearStatue()) yaw -= 1.8 * dt;
   const careful = held('ShiftLeft', 'ShiftRight');
   let dx = s * Math.cos(yaw) - f * Math.sin(yaw), dz = -s * Math.sin(yaw) - f * Math.cos(yaw);
   const len = Math.hypot(dx, dz); let moving = len > 0 && P.stun <= 0;
@@ -440,16 +443,33 @@ function nearestFoe(range) {
   return best;
 }
 
+const hitLight = new THREE.PointLight(0xffe0a0, 0, 7); scene.add(hitLight);
+function hitFx(e, color, power) {
+  hitLight.color.setHex(color); hitLight.intensity = power;
+  hitLight.position.set((e.pos.x + P.pos.x) / 2, e.pos.y + 1.4, (e.pos.z + P.pos.z) / 2);
+  P.shake = 0.12;
+}
 function playerStrike() {
   const f = fwd();
+  let any = false;
   for (const e of enemies) {
-    if (e.state === 'dead' || e.state === 'dormant' || e.state === 'waking') continue;
+    if (e.state === 'dead') continue;
     const dx = e.pos.x - P.pos.x, dz = e.pos.z - P.pos.z, d = Math.hypot(dx, dz);
-    if (d > 1.55 + (e.boss ? 0.3 : 0) || Math.abs(e.pos.y - P.pos.y) > 1.5 || (dx * f.x + dz * f.z) / (d || 1) < 0.35) continue;
-    if (e.state === 'ready' && Math.random() < e.blockChance) { e.blockShow = 0.25; sfx('clang'); continue; }
-    e.hp -= 1; e.flash = 0.12; sfx('hit');
+    if (Math.abs(e.pos.y - P.pos.y) > 1.5 || (dx * f.x + dz * f.z) / (d || 1) < 0.3) continue;
+    if (d > 2.0 + (e.boss ? 0.3 : 0)) { if (d < 4.5 && e.state !== 'dormant') { toast('Too far. Step closer.', '#e8cfa0'); any = true; } continue; }
+    any = true;
+    if (e.state === 'dormant' || e.state === 'waking') { sfx('clang'); toast('Cold stone. It has not woken yet.', '#e8cfa0'); continue; }
+    if (e.state === 'ready' && Math.random() < e.blockChance) {
+      e.blockShow = 0.3; sfx('clang'); hitFx(e, 0xbfd8ff, 12);
+      toast('Blocked! Wait for his swing, block with K, then strike.', '#bfd8ff');
+      continue;
+    }
+    e.hp -= 1; e.flash = 0.22; sfx('hit'); hitFx(e, 0xffb060, 30);
+    e.pos.x += (dx / (d || 1)) * 0.35; e.pos.z += (dz / (d || 1)) * 0.35;
+    toast(e.hp > 0 ? `Hit! ${e.hp} to go` : 'The dwarpal crumbles!', '#ffd27a');
     if (e.hp <= 0) killEnemy(e);
   }
+  return any;
 }
 
 function killEnemy(e) {
@@ -501,7 +521,7 @@ function updateEnemies(dt) {
           const inFront = (dx * fw.x + dz * fw.z) / d > 0.3;
           if (alive && level && inFront && gap < e.reach) {
             const pf = fwd();
-            if (P.blocking && (pf.x * -dx + pf.z * -dz) / d > 0.3) { sfx('clang'); e.state = 'stagger'; e.t = 0.85; }
+            if (P.blocking && (pf.x * -dx + pf.z * -dz) / d > 0.3) { sfx('clang'); e.state = 'stagger'; e.t = 1.0; hitFx(e, 0xbfd8ff, 14); toast('Parried! Strike now (J).', '#9be28a'); }
             else hurt(1, e.pos);
           }
         }
@@ -528,15 +548,14 @@ function updateEnemies(dt) {
     g.position.copy(e.pos); g.rotation.y = e.face + Math.PI;
     e.fig.play(moving ? 'Walk' : 'Idle');
     if (e.fig.eyes) e.fig.eyes.emissive.setHex(e.state === 'dormant' ? 0x000000 : e.state === 'tele' ? 0xff3a10 : e.state === 'stagger' ? 0x3050ff : 0xffa030);
-    g.traverse((o) => { if (o.isMesh && o.material && o.material.color && o.material.roughness === 1) o.material.emissive.setHex(e.flash > 0 ? 0x666666 : 0x000000); });
+    g.traverse((o) => { if (o.isMesh && o.material && o.material.color && o.material.roughness === 1) o.material.emissive.setHex(e.flash > 0 ? 0xffffff : 0x000000); });
     e.fig.update(dt);
   }
 }
 
 // ------------------------------------------------------------------ traps, plate, water, pickups, statues
 function nearStatue() {
-  const st = statues[storey - 1];
-  return st && !st.used && st.pos.distanceTo(P.pos) < 2.4 ? st : null;
+  return statues.find((st) => !st.used && Math.hypot(st.pos.x - P.pos.x, st.pos.z - P.pos.z) < 3.2 && Math.abs(st.pos.y - P.pos.y) < 1.5) || null;
 }
 
 function updateWorld(dt, t) {
@@ -597,6 +616,12 @@ function updateWorld(dt, t) {
   }
   const st = nearStatue();
   if (st && tap('KeyE')) openRiddle(st);
+  for (const q of statues) {
+    q.beam.visible = !q.used; q.beam.material.opacity = 0.28 + 0.12 * Math.sin(t * 3);
+    if (!q.used && !q.called && !P.dead && Math.hypot(q.pos.x - p.x, q.pos.z - p.z) < 7 && Math.abs(q.pos.y - p.y) < 1.5) {
+      q.called = true; banner('A golden statue calls', 'Walk up to it and press E to hear its riddle.', 2600);
+    }
+  }
 
   // storey, checkpoints and light
   const s = Math.min(5, Math.max(1, Math.floor(-p.z / SPAN) + 1));
@@ -618,8 +643,9 @@ function updateWorld(dt, t) {
 
 // ------------------------------------------------------------------ riddles
 function openRiddle(st) {
-  const Rd = RIDDLES[storey - 1];
-  dialog = { st, Rd, done: false };
+  const idx = statues.indexOf(st), Rd = RIDDLES[idx];
+  dialog = { st, Rd, idx, done: false };
+  document.exitPointerLock?.();
   $('dq').textContent = Rd.q;
   $('dopts').innerHTML = Rd.options.map((o, i) => `<div id="opt${i}"><b>${i + 1}</b> &nbsp; ${o}</div>`).join('');
   $('dfoot').textContent = 'Press 1, 2 or 3 · Esc to walk away';
@@ -639,7 +665,7 @@ function updateDialog() {
   const pick = tap('Digit1') ? 0 : tap('Digit2') ? 1 : tap('Digit3') ? 2 : -1;
   if (pick < 0) return;
   dialog.done = true; dialog.st.used = true; dialog.st.light.intensity = 1;
-  const ok = pick === dialog.Rd.answer, idx = storey - 1;
+  const ok = pick === dialog.Rd.answer, idx = dialog.idx;
   dialog.Rd.options.forEach((_, i) => { $('opt' + i).style.color = i === dialog.Rd.answer ? '#9be28a' : i === pick ? '#ff7a5c' : '#6d5a3a'; });
   $('dfoot').textContent = ok ? BOONS[idx][0] : 'Wrong. The stone keeps its secret.';
   $('dfoot').style.color = ok ? '#9be28a' : '#ff9a7a';
@@ -654,13 +680,18 @@ function banner(title, sub, ms) {
   $('banner').style.opacity = 1;
   clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { $('banner').style.opacity = 0; }, ms);
 }
+let toastTimer = null;
+function toast(text, color) {
+  const el = $('toast'); el.textContent = text; el.style.color = color; el.style.opacity = 1;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.style.opacity = 0; }, 1300);
+}
 function flashRed() { const f = $('flash'); f.style.opacity = 0.45; setTimeout(() => { f.style.opacity = 0; }, 120); }
 
 function hintFor() {
   const p = P.pos;
   if (P.mode === 'hang') return 'W: climb up · S: let go';
-  const st = nearStatue(); if (st) return 'E: hear the statue\'s riddle';
-  if (nearestFoe(6)) return 'J: strike · K: block. Block his blow, then strike';
+  const st = nearStatue(); if (st) return 'Press E: hear the statue\'s riddle';
+  if (nearestFoe(6)) return 'J: strike · hold K: block. When his eyes turn red he swings: block, then strike';
   if (p.z > 0.4) return 'Run down the steps. Space leaps the broken ones';
   if (p.z > -6.6 && p.z < -2.8 && p.y < -4) return 'Jump at the lower lip to grab it, then W to climb out';
   if (p.z > -10.4 && p.z < -8 && !climbWall.off) return 'Jump at the wall to grab its top · W climbs';
@@ -681,8 +712,9 @@ function updateHud() {
   $('timer').style.color = s <= 60 ? '#ff6a4a' : '#ffe2a0';
   $('storey').textContent = `${ROMAN[storey - 1]} · ${NAMES[storey - 1]}`;
   $('hint').textContent = hintFor();
-  const b = $('boss');
-  if (boss.state !== 'dormant' && boss.state !== 'dead') { b.style.display = 'block'; $('bossfill').style.width = `${100 * boss.hp / boss.maxHp}%`; } else b.style.display = 'none';
+  const b = $('boss'), foe = nearestFoe(14);
+  if (foe) { b.style.display = 'block'; $('bossfill').style.width = `${100 * foe.hp / foe.maxHp}%`; $('bossname').textContent = foe.boss ? 'The great dwarpal' : 'Dwarpal'; } else b.style.display = 'none';
+  hitLight.intensity *= 0.8;
 }
 
 function card(title, body) { $('ctitle').textContent = title; $('cbody').innerHTML = body; $('card').style.display = 'flex'; }
@@ -729,7 +761,8 @@ function cam(dt, t) {
   if (fpv) {
     camera.position.set(p.x, P.visY + (P.dead ? 0.5 : EYE) + bob - P.dip, p.z);
     camera.rotation.order = 'YXZ';
-    camera.rotation.set(look, yaw, P.dead ? 1.0 : 0);
+    P.shake = Math.max(0, P.shake - dt);
+    camera.rotation.set(look + (Math.random() - 0.5) * P.shake * 0.5, yaw + (Math.random() - 0.5) * P.shake * 0.5, P.dead ? 1.0 : 0);
     // sword hand
     const sw = vmSword, lerp = (a, b, k) => a + (b - a) * k;
     if (P.strikeT > 0) {
